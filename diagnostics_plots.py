@@ -38,11 +38,14 @@ class Diagnostics:
 
     def __init__(self, all_true_params,index, indx1, indx2,
                  data,err,bounds,best_estimate,galaxy ):
-        
+        self.index = index
+        self.indx1 = indx1
+        self.indx2 = indx2
         self.lamData = data[0][index]
         self.fluxData = data[1][index]
         self.lamErr = err[0][index]
         self.fluxErr = err[1]
+        self.bounds = bounds
         self.param1_min = bounds[indx1][0]
         self.param2_min = bounds[indx2][0]
         self.param1_max = bounds[indx1][1]
@@ -50,9 +53,23 @@ class Diagnostics:
         self.best_estim = best_estimate
         self.true = all_true_params[index]
         self.galaxy = galaxy
+        self.bounds_list2D = [(self.param1_min,self.param1_max),(self.param2_min,self.param2_max)]
         self.labels = ['inc','v0','sigma0','Rd']
+    def chisq2D(self,params):
+        param1,param2 = params
+        dum_true_params = self.true.copy()
+        dum_true_params[self.indx1] = param1
+        dum_true_params[self.indx2] = param2
+        return self.galaxy.chisq(
+                dum_true_params,
+                [self.lamData,self.fluxData],
+                [self.lamErr,
+                self.fluxErr]
+            )
+
     def chi_sq2D(self,params):
         chi_sq_vals = []
+        
 
         for param1, param2 in params:
             dum_true_params = self.true.copy()
@@ -154,7 +171,7 @@ class Diagnostics:
         chain_method="sequential"
         )
         mcmc.run(
-        random.key(1),
+        random.key(0),
         data=[self.lamData, self.fluxData],
         err=[self.lamErr, self.fluxErr]
         ) 
@@ -275,9 +292,12 @@ class Diagnostics:
         ]))
         
         )
-    
+        plt.colorbar(im)
 
+    def optimize2D(self):
 
+        init = [np.random.uniform(self.param1_min,self.param1_max,1)[0], np.random.uniform(self.param2_min,self.param2_max,1)[0] ] 
+        print(minimize(self.chisq2D,init,bounds=self.bounds_list2D))
 
 
     

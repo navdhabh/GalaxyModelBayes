@@ -41,6 +41,23 @@ class FullAnalysis:
         self.coords = galaxy.coords
         self.data = data
         self.err = err
+    def estimate_inclination(self, fluxData):
+
+        flux = np.asarray(fluxData)
+
+        # Select pixels brighter than 10% of peak flux
+        mask = flux > 0.1 * np.max(flux)
+
+        # Measure galaxy extent
+        y, x = np.where(mask)
+
+        a = max(np.ptp(x), np.ptp(y))
+        b = min(np.ptp(x), np.ptp(y))
+
+        # Axis ratio
+        inclination = np.arccos(np.clip(b / a, 0, 1))
+
+        return inclination
     def model1(self,data, err):
         lamDataObs, fluxDataObs = data
         lamErr, fluxErr = err
@@ -52,9 +69,11 @@ class FullAnalysis:
         Rd = numpyro.sample('Rd', numpyro.distributions.Uniform(self.bounds['Rd'][0], self.bounds['Rd'][1]))
 
         params = jnp.array([inc,v0,sigma0,Rd])
+        flux_fast = jax.jit(self.galaxy.fluxObs)
+
         
         lamModel = self.galaxy.lamObs(self.coords,params)
-        fluxModel = self.galaxy.fluxObs(self.coords,params)
+        fluxModel = flux_fast(self.coords,params)
         #plate tells numpyro that the data points are independent 
         
         
@@ -69,11 +88,20 @@ class FullAnalysis:
         #print(f"Starting run {mock_id}/999", flush=True)
         lamData,fluxData = self.data
         lamErr,fluxErr = self.err
-        kernel = NUTS(self.model1,dense_mass=True)
+        inc_init = self.estimate_inclination(fluxData[mock_id])
+        inc_init = np.clip(
+            inc_init,
+            np.deg2rad(5),
+            np.deg2rad(85)
+        )
+        print(inc_init,self.true[mock_id])
+        kernel = NUTS(self.model1,dense_mass=True,init_strategy=init_to_value(
+        values={"inc": jnp.asarray(inc_init)}
+        ))
         num_samples = 3000
         mcmc = MCMC(kernel, num_warmup=1000, num_samples=num_samples,num_chains=1,progress_bar=True)
         mcmc.run(
-            random.key(0),[lamData[mock_id],fluxData[mock_id]],[lamErr[mock_id],fluxErr]
+            random.key(mock_id),[lamData[mock_id],fluxData[mock_id]],[lamErr[mock_id],fluxErr]
         )
         mcmc.print_summary()
         samples_1 = mcmc.get_samples()
@@ -96,5 +124,3 @@ class FullAnalysis:
         #plt.close('all')
         
         return samples_array, pit,r_hat
-
-

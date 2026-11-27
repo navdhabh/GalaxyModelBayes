@@ -143,4 +143,3 @@ class GalaxyModel:
             parameters, data, err)
 
 
-
