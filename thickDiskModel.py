@@ -3,7 +3,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 from numpy.polynomial.laguerre import laggauss
-jax.config.update("jax_enable_x64", True)
+#jax.config.update("jax_enable_x64", True)
 
 
 class GalaxyModel:
@@ -39,10 +39,7 @@ class GalaxyModel:
 
         return v0 * jnp.arctan(r / Rd)
 
-    # --------------------------------------------------
-    # Observed velocity
-    # --------------------------------------------------
-
+    
     def vLOS(self, coords_obs, params):
 
         xp, yp = coords_obs

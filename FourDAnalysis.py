@@ -89,6 +89,7 @@ class FullAnalysis:
         lamData,fluxData = self.data
         lamErr,fluxErr = self.err
         inc_init = self.estimate_inclination(fluxData[mock_id])
+        print(inc_init)
         inc_init = np.clip(
             inc_init,
             np.deg2rad(5),
@@ -103,12 +104,12 @@ class FullAnalysis:
         mcmc.run(
             random.key(mock_id),[lamData[mock_id],fluxData[mock_id]],[lamErr[mock_id],fluxErr]
         )
-        mcmc.print_summary()
+        #mcmc.print_summary()
         samples_1 = mcmc.get_samples()
-        idata = az.from_numpyro(mcmc)
+        #idata = az.from_numpyro(mcmc)
 
-        az.plot_trace(idata)
-        plt.show()
+        #az.plot_trace(idata)
+        #plt.show()
         samples_array = jnp.stack([
         samples_1['inc'],
         samples_1['v0'],

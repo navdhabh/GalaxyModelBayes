@@ -4,9 +4,8 @@ import jax.numpy as jnp
 import jax.random as random
 import numpy as np
 import pickle
-import model
 import thickDiskModel
-jax.config.update("jax_enable_x64", True)
+#jax.config.update("jax_enable_x64", True)
 
 class GenData:
     def __init__(self, coords, num_points, true_params, fluxErr, num_pixels,bounds,HdbyRd):
