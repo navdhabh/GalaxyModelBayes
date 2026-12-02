@@ -3,12 +3,13 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 from numpy.polynomial.laguerre import laggauss
-#jax.config.update("jax_enable_x64", True)
-
+jax.config.update("jax_enable_x64", False)
+import numpyro
+from scipy.special import roots_laguerre
 
 class GalaxyModel:
 
-    def __init__(self, coords, lam0, c, alpha, bounds, HdbyRd):
+    def __init__(self, coords, lam0, c, alpha, bounds, HdbyRd,num_nodes):
 
         self.coords = tuple(jnp.asarray(x) for x in coords)
         self.lam0 = lam0
@@ -18,7 +19,7 @@ class GalaxyModel:
         self.HdbyRd = HdbyRd
 
         self.labels = ["inc", "v0", "sigma0", "Rd"]
-        nodes, weights = laggauss(16)
+        nodes, weights = roots_laguerre(num_nodes)
 
         self.lag_nodes = jnp.asarray(nodes)
         self.lag_weights = jnp.asarray(weights)
@@ -42,12 +43,12 @@ class GalaxyModel:
     
     def vLOS(self, coords_obs, params):
 
-        xp, yp = coords_obs
+        xp, yp, zp = coords_obs
         i, v0, sigma0, Rd = params
 
-        x = xp / jnp.cos(i)
+        x = xp * jnp.cos(i) - zp*jnp.sin(i)
         y = yp
-
+        z = xp * jnp.sin(i) + zp*jnp.cos(i)
         r2 = x**2 + y**2
         safe_r = jnp.sqrt(jnp.where(r2 > 0, r2, 1.0))
 
@@ -57,12 +58,32 @@ class GalaxyModel:
         )
 
         return jnp.where(r2 > 0, velocity, 0.0)
+    '''
 
+    def vLOS(self, coords_obs, params):
+    
+        xp, yp = coords_obs
+        i, v0, sigma0, Rd = params
+
+        x = xp / jnp.cos(i)
+        y = yp
+        #z = xp * jnp.sin(i) + zp*jnp.cos(i)
+        r2 = x**2 + y**2
+        safe_r = jnp.sqrt(jnp.where(r2 > 0, r2, 1.0))
+
+        velocity = (
+            v0 * jnp.arctan(safe_r / Rd)
+            * jnp.sin(i) * y / safe_r
+        )
+
+        return jnp.where(r2 > 0, velocity, 0.0)
+    '''
     def lamObs(self, coords_obs, params):
-
         return self.lam0 * (
             1.0 - self.vLOS(coords_obs, params) / self.c
         )
+
+    
 
     # --------------------------------------------------
     # Three-dimensional density
@@ -132,6 +153,18 @@ class GalaxyModel:
         )
 
         return total_flux * weights    
+    '''
+    
+    '''
+    def lamObs(self, coords_obs2D, params):
+        xp, yp = coords_obs2D
+        i, v0, sigma0, Rd = params
+
+        sin_i = jnp.sin(i)
+        cos_i = jnp.cos(i)
+        x = xp * cos_i - s * sin_i
+        y = yp
+        z = xp * sin_i + s * cos_i
     '''
 
 
@@ -269,3 +302,30 @@ class GalaxyModel:
         return lp + self.log_likelihood(
             parameters, data, err
         )
+
+
+
+
+    def log_lik_numpyro(self, params, data, err):
+
+        lamDataObs, fluxDataObs = data
+        lamErr, fluxErr = err
+
+        lamModel = self.lamObs(self.coords, params)
+        fluxModel = self.fluxObs(self.coords, params)
+
+        loglik_lam = jnp.sum(
+            numpyro.distributions.Normal(
+                lamModel.flatten(),
+                jnp.asarray(lamErr).flatten()
+            ).log_prob(lamDataObs.flatten())
+        )
+
+        loglik_flux = jnp.sum(
+            numpyro.distributions.Normal(
+                fluxModel.flatten(),
+                fluxErr
+            ).log_prob(fluxDataObs.flatten())
+        )
+
+        return loglik_lam + loglik_flux
