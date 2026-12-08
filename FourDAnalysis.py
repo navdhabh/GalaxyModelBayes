@@ -69,11 +69,11 @@ class FullAnalysis:
         Rd = numpyro.sample('Rd', numpyro.distributions.Uniform(self.bounds['Rd'][0], self.bounds['Rd'][1]))
 
         params = jnp.array([inc,v0,sigma0,Rd])
-        flux_fast = jax.jit(self.galaxy.fluxObs)
+        #flux_fast = jax.jit(self.galaxy.fluxObs)
 
         
-        lamModel = self.galaxy.lamObs(self.coords,params)
-        fluxModel = flux_fast(self.coords,params)
+        lamModel = self.galaxy.lamObs1(self.coords,params)
+        fluxModel = self.galaxy.fluxObs1(self.coords,params)
         #plate tells numpyro that the data points are independent 
         
         
@@ -97,19 +97,34 @@ class FullAnalysis:
         )
         print(inc_init,self.true[mock_id])
         kernel = NUTS(self.model1,dense_mass=True,init_strategy=init_to_value(
-        values={"inc": jnp.asarray(inc_init)}
+            values={"inc": jnp.asarray(inc_init)}
         ))
-        num_samples = 3000
-        mcmc = MCMC(kernel, num_warmup=1000, num_samples=num_samples,num_chains=1,progress_bar=True)
-        mcmc.run(
-            random.key(mock_id),[lamData[mock_id],fluxData[mock_id]],[lamErr[mock_id],fluxErr]
+        '''
+        kernel = NUTS(
+            self.model1,
+            dense_mass=True,
+            init_strategy=init_to_value(
+                values=dict(zip(self.labels, self.true[mock_id]))
+            )
         )
-        #mcmc.print_summary()
-        samples_1 = mcmc.get_samples()
-        #idata = az.from_numpyro(mcmc)
+        '''
+        num_samples = 700
+        mcmc = MCMC(kernel, num_warmup=200, num_samples=num_samples,num_chains=1,progress_bar=True)
+        mcmc.run(
+            random.key(mock_id),[lamData[mock_id],fluxData[mock_id]],[lamErr[mock_id],fluxErr],
+            extra_fields=("num_steps",)
+        )
 
-        #az.plot_trace(idata)
-        #plt.show()
+        mcmc.print_summary()
+        leapfrog_steps = mcmc.get_extra_fields()["num_steps"]
+        
+        print("Mean steps:", jnp.mean(leapfrog_steps))
+        samples_1 = mcmc.get_samples()
+        idata = az.from_numpyro(mcmc)
+
+        az.plot_trace(idata)
+        plt.show()
+        
         samples_array = jnp.stack([
         samples_1['inc'],
         samples_1['v0'],
@@ -124,4 +139,4 @@ class FullAnalysis:
         pit = jnp.mean(samples_array <= self.true[mock_id], axis=0)
         #plt.close('all')
         
-        return samples_array, pit,r_hat
+        return idata,samples_array, pit,r_hat

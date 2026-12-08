@@ -8,13 +8,13 @@ import thickDiskModelv2
 jax.config.update("jax_enable_x64", False)
 
 class GenData:
-    def __init__(self, coords, num_points, true_params, fluxErr, num_pixels,bounds,HdbyRd,num_nodes):
+    def __init__(self, coords, num_points, true_params, fluxErr, num_pixels,bounds,HdbyRd,res):
         self.coords = coords
         self.num_points = num_points
         self.fluxErr = fluxErr
         self.HdbyRd = HdbyRd
         self.num_pixels = num_pixels
-        self.num_nodes = num_nodes
+        self.res = res
         self.bounds = bounds
         self.true_params = true_params
         
@@ -34,8 +34,8 @@ class GenData:
             alpha=0.1,
             bounds=self.bounds,
             HdbyRd=self.HdbyRd,
-            num_nodes=self.num_nodes,
-            res=501
+            num_nodes=100,
+            res=self.res
         )
 
         for params in self.true_params[:self.num_points]:

@@ -58,26 +58,7 @@ class GalaxyModel:
 
         return jnp.where(r2 > 0, velocity, 0.0)
     
-    '''
-
-    def vLOS(self, coords_obs, params):
     
-        xp, yp = coords_obs
-        i, v0, sigma0, Rd = params
-
-        x = xp / jnp.cos(i)
-        y = yp
-        #z = xp * jnp.sin(i) + zp*jnp.cos(i)
-        r2 = x**2 + y**2
-        safe_r = jnp.sqrt(jnp.where(r2 > 0, r2, 1.0))
-
-        velocity = (
-            v0 * jnp.arctan(safe_r / Rd)
-            * jnp.sin(i) * y / safe_r
-        )
-
-        return jnp.where(r2 > 0, velocity, 0.0)
-    '''
     def lamObs(self, coords_obs, params):
         return self.lam0 * (
             1.0 - self.vLOS(coords_obs, params) / self.c
@@ -108,25 +89,28 @@ class GalaxyModel:
         xp, yp = coords
         i, v0, sigma0, Rd = params
 
+        K = 15
         Hd = self.HdbyRd * Rd
 
-        zp1 = jnp.linspace(-50.0, 50.0, self.res)
-        zp2 = jnp.linspace(0.0, 50.0, self.res)
+        zp_split = xp * jnp.tan(i)
+        half_width = K / jnp.sqrt( (jnp.cos(i) / Hd)**2 + (jnp.sin(i) / Rd)**2)
 
+        zp1 = jnp.linspace( - half_width, zp_split, self.res)
+        zp2 = jnp.linspace(zp_split,  + half_width, self.res)
         sin_i = jnp.sin(i)
         cos_i = jnp.cos(i)
 
-        # Negative line of sight
-        x1 = xp[None, ...] * cos_i + zp1[:, None, None] * sin_i
+        
+        x1 = xp[None, ...] * cos_i + zp1 * sin_i
         y1 = jnp.broadcast_to(yp, x1.shape)
-        z1 = -xp[None, ...] * sin_i + zp1[:, None, None] * cos_i
+        z1 = -xp[None, ...] * sin_i + zp1 * cos_i
 
         density1 = self.sigma((x1, y1, z1), params) * self.lam0 * (1.0 - self.vLOS((x1, y1,z1), params) / self.c)
 
-        # Positive line of sight
-        x2 = xp[None, ...] * cos_i + zp2[:, None, None] * sin_i
+        
+        x2 = xp[None, ...] * cos_i + zp2 * sin_i
         y2 = jnp.broadcast_to(yp, x2.shape)
-        z2 = -xp[None, ...] * sin_i + zp2[:, None, None] * cos_i
+        z2 = -xp[None, ...] * sin_i + zp2 * cos_i
 
         density2 = self.sigma((x2, y2, z2), params) * self.lam0 * (1.0 - self.vLOS((x2, y2, z2), params) / self.c)
         rho1 = self.sigma((x1, y1, z1), params)
@@ -145,7 +129,7 @@ class GalaxyModel:
             + jnp.trapezoid(rho2, zp2, axis=0)
         )
 
-        mean_vlos = numerator / jnp.maximum(denominator, 1e-30)
+        mean_vlos = numerator / jnp.maximum(denominator, 1e-15)
 
         return -self.lam0 * mean_vlos / self.c
 
@@ -255,25 +239,29 @@ class GalaxyModel:
         xp, yp = coords
         i, v0, sigma0, Rd = params
 
+        K = 15
         Hd = self.HdbyRd * Rd
 
-        zp1 = jnp.linspace(-50.0, 0.0, self.res)
-        zp2 = jnp.linspace(0.0, 50.0, self.res)
+        zp_split = xp * jnp.tan(i)
+        half_width = K / jnp.sqrt( (jnp.cos(i) / Hd)**2 + (jnp.sin(i) / Rd)**2)
+        
+        zp1 = jnp.linspace( - half_width, zp_split, self.res)
+        zp2 = jnp.linspace(zp_split,  + half_width, self.res)
 
         sin_i = jnp.sin(i)
         cos_i = jnp.cos(i)
 
         # Negative line of sight
-        x1 = xp[None, ...] * cos_i + zp1[:, None, None] * sin_i
+        x1 = xp[None, ...] * cos_i + zp1 * sin_i
         y1 = jnp.broadcast_to(yp, x1.shape)
-        z1 = -xp[None, ...] * sin_i + zp1[:, None, None] * cos_i
+        z1 = -xp[None, ...] * sin_i + zp1 * cos_i
 
         density1 = self.sigma((x1, y1, z1), params)
 
         # Positive line of sight
-        x2 = xp[None, ...] * cos_i + zp2[:, None, None] * sin_i
+        x2 = xp[None, ...] * cos_i + zp2 * sin_i
         y2 = jnp.broadcast_to(yp, x2.shape)
-        z2 = -xp[None, ...] * sin_i + zp2[:, None, None] * cos_i
+        z2 = -xp[None, ...] * sin_i + zp2 * cos_i
 
         density2 = self.sigma((x2, y2, z2), params)
 
