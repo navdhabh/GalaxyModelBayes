@@ -8,7 +8,7 @@ import thickDiskModelv2
 jax.config.update("jax_enable_x64", False)
 
 class GenData:
-    def __init__(self, coords, num_points, true_params, fluxErr, num_pixels,bounds,HdbyRd,res):
+    def __init__(self, coords, num_points, true_params, fluxErr, num_pixels,bounds,HdbyRd,res,fraction):
         self.coords = coords
         self.num_points = num_points
         self.fluxErr = fluxErr
@@ -17,7 +17,7 @@ class GenData:
         self.res = res
         self.bounds = bounds
         self.true_params = true_params
-        
+        self.fraction = fraction
     def generate_noise_lambda(self,flux):
         flux = np.maximum(flux, 1e-12)
         return np.random.normal(0, 1e-8*np.max(np.sqrt(flux))/np.sqrt(flux), (1,self.num_pixels, self.num_pixels))
@@ -35,7 +35,8 @@ class GenData:
             bounds=self.bounds,
             HdbyRd=self.HdbyRd,
             num_nodes=100,
-            res=self.res
+            res=self.res,
+            fraction=self.fraction
         )
 
         for params in self.true_params[:self.num_points]:

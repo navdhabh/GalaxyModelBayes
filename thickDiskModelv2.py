@@ -6,10 +6,13 @@ from numpy.polynomial.laguerre import laggauss
 jax.config.update("jax_enable_x64", False)
 import numpyro
 from scipy.special import roots_laguerre
+import matplotlib.pyplot as plt
+from scipy.optimize import root_scalar
+from scipy.optimize import minimize_scalar, brentq
 
 class GalaxyModel:
 
-    def __init__(self, coords, lam0, c, alpha, bounds, HdbyRd,num_nodes,res):
+    def __init__(self, coords, lam0, c, alpha, bounds, HdbyRd,num_nodes,res,fraction):
 
         self.coords = tuple(jnp.asarray(x) for x in coords)
         self.lam0 = lam0
@@ -20,7 +23,7 @@ class GalaxyModel:
         self.res = res
         self.labels = ["inc", "v0", "sigma0", "Rd"]
         nodes, weights = roots_laguerre(num_nodes)
-
+        self.fraction = fraction
         self.lag_nodes = jnp.asarray(nodes)
         self.lag_weights = jnp.asarray(weights)
             
@@ -70,6 +73,10 @@ class GalaxyModel:
     # Three-dimensional density
     # --------------------------------------------------
 
+
+    
+
+
     def sigma(self, coords, params):
 
         x, y, z = coords
@@ -83,56 +90,165 @@ class GalaxyModel:
         return sigma0 * jnp.exp(
             -r / Rd - jnp.abs(z) / Hd
         )
-    def lamObs1(self,coords,params):
-    
-    
+    '''def integration_limits_pixel(self, coords, params):
+
         xp, yp = coords
         i, v0, sigma0, Rd = params
-
-        K = 15
         Hd = self.HdbyRd * Rd
 
-        zp_split = xp * jnp.tan(i)
-        half_width = K / jnp.sqrt( (jnp.cos(i) / Hd)**2 + (jnp.sin(i) / Rd)**2)
+        def density(zp):
+            x = xp * np.cos(i) + zp * np.sin(i)
+            z = -xp * np.sin(i) + zp * np.cos(i)
 
-        zp1 = jnp.linspace( - half_width, zp_split, self.res)
-        zp2 = jnp.linspace(zp_split,  + half_width, self.res)
-        sin_i = jnp.sin(i)
-        cos_i = jnp.cos(i)
+            return self.sigma((x, yp, z), params)
 
-        
-        x1 = xp[None, ...] * cos_i + zp1 * sin_i
-        y1 = jnp.broadcast_to(yp, x1.shape)
-        z1 = -xp[None, ...] * sin_i + zp1 * cos_i
-
-        density1 = self.sigma((x1, y1, z1), params) * self.lam0 * (1.0 - self.vLOS((x1, y1,z1), params) / self.c)
-
-        
-        x2 = xp[None, ...] * cos_i + zp2 * sin_i
-        y2 = jnp.broadcast_to(yp, x2.shape)
-        z2 = -xp[None, ...] * sin_i + zp2 * cos_i
-
-        density2 = self.sigma((x2, y2, z2), params) * self.lam0 * (1.0 - self.vLOS((x2, y2, z2), params) / self.c)
-        rho1 = self.sigma((x1, y1, z1), params)
-        rho2 = self.sigma((x2, y2, z2), params)
-
-        vlos1 = self.vLOS((x1, y1, z1), params)
-        vlos2 = self.vLOS((x2, y2, z2), params)
-
-        numerator = (
-            jnp.trapezoid(rho1 * vlos1, zp1, axis=0)
-            + jnp.trapezoid(rho2 * vlos2, zp2, axis=0)
+        # Search bounds
+        width = max(Rd, Hd) * (
+            -np.log(float(density(0)) / sigma0)
+            - np.log(self.fraction)
         )
 
-        denominator = (
-            jnp.trapezoid(rho1, zp1, axis=0)
-            + jnp.trapezoid(rho2, zp2, axis=0)
+        # Find maximum density
+        result = minimize_scalar(
+            lambda zp: -float(density(zp)),
+            bounds=(-width, width),
+            method="bounded"
         )
+
+        zp_peak = result.x
+        max_rho = density(zp_peak)
+
+        # Find where density equals 1% of maximum
+        def F(zp):
+            return float(density(zp) - self.fraction * max_rho)
+
+        zp_min = brentq(F, -width, zp_peak)
+        zp_max = brentq(F, zp_peak, width)
+
+        return zp_min, zp_peak, zp_max
+
+    def integration_limits(self, coords, params):
+
+        xp, yp = coords
+        i, v0, sigma0, Rd = params
+        Hd = self.HdbyRd * Rd
+
+        def g(zp):
+            x = xp * jnp.cos(i) + zp * jnp.sin(i)
+            z = -xp * jnp.sin(i) + zp * jnp.cos(i)
+
+            r = jnp.sqrt(jnp.maximum(x**2 + yp**2, 1e-12))
+
+            return r / Rd + jnp.abs(z) / Hd
+
+        # Guaranteed search bounds
+        width = jnp.maximum(Rd, Hd) * (
+            g(0) - jnp.log(self.fraction)
+        )
+
+        # Golden-section search for maximum density
+        ratio = (jnp.sqrt(5.0) - 1) / 2
+
+        def search(_, bounds):
+            lo, hi = bounds
+
+            m1 = hi - ratio * (hi - lo)
+            m2 = lo + ratio * (hi - lo)
+
+            left = g(m1) < g(m2)
+
+            return (
+                jnp.where(left, lo, m1),
+                jnp.where(left, m2, hi)
+            )
+
+        lo, hi = jax.lax.fori_loop(
+            0, 32, search, (-width, width)
+        )
+
+        zp_peak = (lo + hi) / 2
+
+        target = g(zp_peak) - jnp.log(self.fraction)
+
+        # Find threshold crossings
+        def find_limit(edge):
+
+            def step(_, bounds):
+                inside, outside = bounds
+                mid = (inside + outside) / 2
+
+                above = g(mid) < target
+
+                return (
+                    jnp.where(above, mid, inside),
+                    jnp.where(above, outside, mid)
+                )
+
+            inside, outside = jax.lax.fori_loop(
+                0, 24, step, (zp_peak, edge)
+            )
+
+            return (inside + outside) / 2
+
+        return find_limit(-width), zp_peak, find_limit(width)'''
+    def integration_limits(self, coords, params):
+
+        i, v0, sigma0, Rd = params
+        Hd = self.HdbyRd * Rd
+
+        '''width = -jnp.log(self.fraction) * jnp.maximum(
+            Rd * jnp.sin(i),
+            Hd * jnp.cos(i)
+        )'''
+        width = -jnp.log(self.fraction) / (jnp.sin(i)/Rd + jnp.cos(i)/Hd)
+
+        return -width, width
+            
+    def integration_grid(self, coords, params):
+        # this is to make sure that the integration points are concentrated around the region where 
+        # density is maximum
+        xp, yp = coords
+        i = params[0]
+
+        zp_min, zp_max = self.integration_limits(
+            coords, params
+        )
+
+        zp_split = jnp.clip(
+            xp / jnp.tan(i), zp_min, zp_max
+        )
+
+        t = jnp.linspace(0, 1, self.res)
+        t = t.reshape((-1,) + (1,) * jnp.ndim(xp))
+
+        zp1 = zp_split - (zp_split - zp_min) * (1 - t)**2
+        zp2 = zp_split + (zp_max - zp_split) * t**2
+
+        return jnp.concatenate([zp1, zp2[1:]], axis=0)
+    
+    def lamObs1(self, coords, params):
+
+        xp, yp = coords
+        i = params[0]
+
+        zp_min, zp_max = self.integration_limits(coords, params)
+        
+        zp = jnp.linspace(zp_min, zp_max, self.res)
+        zp = zp.reshape((-1,) + (1,) * jnp.ndim(xp))
+        zp = self.integration_grid(coords, params)
+        x = xp[None, ...] * jnp.cos(i) + zp * jnp.sin(i)
+        y = jnp.broadcast_to(yp, x.shape)
+        z = -xp[None, ...] * jnp.sin(i) + zp * jnp.cos(i)
+
+        rho = self.sigma((x, y, z), params)
+        vlos = self.vLOS((x, y, z), params)
+
+        numerator = jnp.trapezoid(rho * vlos, zp, axis=0)
+        denominator = jnp.trapezoid(rho, zp, axis=0)
 
         mean_vlos = numerator / jnp.maximum(denominator, 1e-15)
 
         return -self.lam0 * mean_vlos / self.c
-
     '''
     def fluxObs(self, coords_obs, params):
 
@@ -233,54 +349,30 @@ class GalaxyModel:
         return total_flux * brightness / jnp.sum(brightness)
     '''
     
-    def fluxObs1(self,coords,params):
-
+    def fluxObs1(self, coords, params):
 
         xp, yp = coords
         i, v0, sigma0, Rd = params
-
-        K = 15
         Hd = self.HdbyRd * Rd
 
-        zp_split = xp * jnp.tan(i)
-        half_width = K / jnp.sqrt( (jnp.cos(i) / Hd)**2 + (jnp.sin(i) / Rd)**2)
-        
-        zp1 = jnp.linspace( - half_width, zp_split, self.res)
-        zp2 = jnp.linspace(zp_split,  + half_width, self.res)
+        zp_min, zp_max = self.integration_limits(coords, params)
 
-        sin_i = jnp.sin(i)
-        cos_i = jnp.cos(i)
+        zp = jnp.linspace(zp_min, zp_max, self.res)
+        zp = zp.reshape((-1,) + (1,) * jnp.ndim(xp))
+        zp = self.integration_grid(coords, params)
+        x = xp[None, ...] * jnp.cos(i) + zp * jnp.sin(i)
+        y = jnp.broadcast_to(yp, x.shape)
+        z = -xp[None, ...] * jnp.sin(i) + zp * jnp.cos(i)
 
-        # Negative line of sight
-        x1 = xp[None, ...] * cos_i + zp1 * sin_i
-        y1 = jnp.broadcast_to(yp, x1.shape)
-        z1 = -xp[None, ...] * sin_i + zp1 * cos_i
+        rho = self.sigma((x, y, z), params)
 
-        density1 = self.sigma((x1, y1, z1), params)
+        brightness = jnp.trapezoid(rho, zp, axis=0)
 
-        # Positive line of sight
-        x2 = xp[None, ...] * cos_i + zp2 * sin_i
-        y2 = jnp.broadcast_to(yp, x2.shape)
-        z2 = -xp[None, ...] * sin_i + zp2 * cos_i
-
-        density2 = self.sigma((x2, y2, z2), params)
-
-        # Integrate both halves
-        brightness1 = jnp.trapezoid(density1, zp1, axis=0)
-        brightness2 = jnp.trapezoid(density2, zp2, axis=0)
-
-        brightness = brightness1 + brightness2
-
-        # Normalize
         weights = brightness / jnp.sum(brightness)
 
-        total_flux = (
-            self.alpha * 4 * jnp.pi
-            * sigma0 * Rd**2 * Hd
-        )
+        total_flux = self.alpha * 4 * jnp.pi * sigma0 * Rd**2 * Hd
 
         return total_flux * weights
-
     # --------------------------------------------------
     # Chi-squared
     # --------------------------------------------------
@@ -297,7 +389,46 @@ class GalaxyModel:
             jnp.sum(((lamModel - lamDataObs) / lamErr)**2)
             + jnp.sum(((fluxModel - fluxDataObs) / fluxErr)**2)
         )
+    def plot_integration(self, coords, params):
 
+        xp, yp = coords
+        i = params[0]
+        Rd = params[3]
+        zp_min, zp_max = self.integration_limits(
+            coords, params
+        )
+
+        zp_grid = self.integration_grid(coords, params)
+
+        def density(zp):
+            x = xp * jnp.cos(i) + zp * jnp.sin(i)
+            z = -xp * jnp.sin(i) + zp * jnp.cos(i)
+
+            return self.sigma((x, yp, z), params)
+
+        zp = jnp.linspace(-10 * Rd, 15 * Rd, 1000)
+
+        
+        plt.figure()
+        plt.plot(zp, density(zp), 'k-', label='Density profile along the LOS')
+
+        plt.scatter(zp_grid, density(zp_grid),
+                    color='blue', s=15, label='Integration points')
+
+        '''plt.axhline(fraction * density(zp_peak),
+                    linestyle='--', label='Flux threshold')
+
+        plt.axvline(zp_peak, color='red',
+                    linestyle=':', label='Density peak')'''
+
+        plt.axvline(xp * jnp.tan(i), color='grey',
+                    linestyle=':', label='Midplane (z=0)')
+        plt.axvline(-xp / jnp.tan(i),linestyle=':',label = 'closest radial distance to the center')
+        plt.xlabel("Line-of-sight position z'")
+        plt.ylabel("Density")
+        plt.legend(loc='upper left')
+        plt.title(f"Inclination = {i:.2f}, (x',y') = ({xp},{yp}),Rd = {Rd}")
+        plt.show()
     # --------------------------------------------------
     # Uniform prior
     # --------------------------------------------------
