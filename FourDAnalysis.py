@@ -25,8 +25,8 @@ from matplotlib.colors import LogNorm
 from jax import grad
 from numpyro.diagnostics import summary
 
-import model
-import data
+import thickDiskModelv2_transformed
+import dataThickDiskv2
 
 #%load_ext autoreload
 #%autoreload 2
